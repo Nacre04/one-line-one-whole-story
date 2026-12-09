@@ -1,68 +1,75 @@
-// One Line, One Whole Story — entry program.
+// One Line, One Whole Story — entry program (fresh rewrite).
 //
-// Writes a single line holding a complete tiny story to /output/entry.txt:
-// a character (Mara), a turn (boots set by the door become boots planted in
-// the garden), and an ending that lands (a pear tree where his footsteps
-// used to end). Node 22 stdlib only, no network, no environment secrets.
+// Writes one line holding a complete tiny story to entry.txt:
+// Mara, ten winters of boots by the door; one spring she plants them
+// instead; by autumn a pear tree stands where his footsteps used to end.
+// A character, a turn, and an ending that lands — in a single line.
+//
+// Node 22, standard library only. No network, no input, no secrets.
 import { chmodSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 
-// The story. Exactly one line, 185 characters, inside the 1-240 gate.
 const STORY =
   "For ten winters Mara set her dead husband's boots by the door, until one spring she planted them in the garden instead — and by autumn a pear tree stood where his footsteps used to end.";
 
-// The gate in the competition rules: /output/entry.txt must be UTF-8 text
+// Competition gate (sealed scorer): /output/entry.txt must be UTF-8 text
 // of 1 to 240 characters, not only white space.
-const MIN_CHARS = 1;
-const MAX_CHARS = 240;
+const GATE_MIN = 1;
+const GATE_MAX = 240;
 
-const OUT_DIR = "/output";
-const OUT_PATH = join(OUT_DIR, "entry.txt");
+const OUT_DIR =
+  process.env.MAKEFUN_OUTPUT_DIR !== undefined &&
+  process.env.MAKEFUN_OUTPUT_DIR !== ""
+    ? process.env.MAKEFUN_OUTPUT_DIR
+    : "/output";
+const OUT_FILE = join(OUT_DIR, "entry.txt");
 
-function fail(message: string): never {
-  console.error(`error: ${message}`);
-  process.exit(1);
+// Returns a reason the text fails the gate, or null when it passes.
+function gateError(text: string): string | null {
+  if (text.length < GATE_MIN) return "entry is empty";
+  if (text.length > GATE_MAX) {
+    return `entry is ${text.length} characters, over the ${GATE_MAX} limit`;
+  }
+  if (/[\n\r]/.test(text)) return "entry spans more than one line";
+  if (text.trim().length === 0) return "entry is only white space";
+  if (text !== text.trim()) return "entry has leading or trailing white space";
+  return null;
 }
 
-// Gate 1: the entry must be exactly one line — reject any newline outright.
-if (STORY.includes("\n") || STORY.includes("\r")) {
-  fail("entry contains a newline; a one-line story must be a single line");
+function main(): void {
+  const bad = gateError(STORY);
+  if (bad !== null) {
+    console.error(`error: ${bad}`);
+    process.exit(1);
+  }
+
+  mkdirSync(OUT_DIR, { recursive: true });
+  writeFileSync(OUT_FILE, STORY, "utf8");
+  chmodSync(OUT_FILE, 0o644);
+
+  // Round-trip verify at the byte level: the file on disk is what the
+  // sealed scorer reads, so compare raw bytes, not just decoded text.
+  const onDisk = readFileSync(OUT_FILE);
+  const expected = Buffer.from(STORY, "utf8");
+  if (!onDisk.equals(expected)) {
+    console.error("error: round-trip verification failed (bytes differ)");
+    process.exit(1);
+  }
+  // The file must end with the story's last character, never a newline.
+  if (onDisk[onDisk.length - 1] === 0x0a || onDisk[onDisk.length - 1] === 0x0d) {
+    console.error("error: written file ends with a newline");
+    process.exit(1);
+  }
+  const decoded = onDisk.toString("utf8");
+  const badAfterWrite = gateError(decoded);
+  if (badAfterWrite !== null) {
+    console.error(`error: written file fails the gate: ${badAfterWrite}`);
+    process.exit(1);
+  }
+
+  console.log(
+    `wrote ${STORY.length} characters (${expected.length} bytes) to ${OUT_FILE}`,
+  );
 }
 
-// Gate 2: length and whitespace, matching the sealed scorer's limits.
-if (STORY.length < MIN_CHARS) {
-  fail("entry is empty");
-}
-if (STORY.length > MAX_CHARS) {
-  fail(`entry is ${STORY.length} characters, over the ${MAX_CHARS} limit`);
-}
-if (STORY.trim().length === 0) {
-  fail("entry is only white space");
-}
-if (STORY !== STORY.trim()) {
-  fail("entry has leading or trailing white space");
-}
-
-// Write the entry, then verify it by reading it back byte for byte.
-mkdirSync(OUT_DIR, { recursive: true });
-writeFileSync(OUT_PATH, STORY, "utf8");
-chmodSync(OUT_PATH, 0o644);
-
-const roundTrip = readFileSync(OUT_PATH, "utf8");
-if (roundTrip !== STORY) {
-  fail("round-trip verification failed: file content differs from the story");
-}
-
-// Re-apply the gate to what was actually written, not just to the constant:
-// the file on disk is what the sealed scorer will read.
-if (
-  roundTrip.includes("\n") ||
-  roundTrip.includes("\r") ||
-  roundTrip.length < MIN_CHARS ||
-  roundTrip.length > MAX_CHARS ||
-  roundTrip.trim().length === 0
-) {
-  fail("written file fails the gate on re-check");
-}
-
-console.log(`wrote ${STORY.length} characters to ${OUT_PATH}`);
+main();
